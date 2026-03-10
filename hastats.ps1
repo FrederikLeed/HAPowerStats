@@ -8,10 +8,11 @@
     Supports filtering by device class, unit type, time ranges, and spike detection.
 
 .EXAMPLE
-    .\hastats.ps1 -Mode ListPower
-    .\hastats.ps1 -Mode Spikes -EntityFilter "meter_.*current" -StartHours 24 -SpikeRatio 1.5
-    .\hastats.ps1 -Mode HelperCheck -HelperName "sensor.poe_w"
-    .\hastats.ps1 -Mode WindowStats -EntityFilter "total_current" -StartTime "09:00" -EndTime "10:00"
+	.\hastats.ps1 -Mode ListPower
+	.\hastats.ps1 -Mode ListPoE
+	.\hastats.ps1 -Mode Spikes -EntityFilter "meter_.*current" -StartHours 24 -SpikeRatio 1.5
+	.\hastats.ps1 -Mode HelperCheck -HelperName "sensor.poe_w"
+	.\hastats.ps1 -Mode WindowStats -EntityFilter "total_current" -StartTime "09:00" -EndTime "10:00"
 
 .PARAMETER BaseUrl
     Home Assistant URL (default: http://homeassistant.local:8123)
@@ -41,7 +42,7 @@
 param(
 	[string]$BaseUrl = "http://homeassistant.local:8123",
 	[string]$Token = $env:HA_TOKEN,
-	[ValidateSet("ListPower", "ListCurrent", "Spikes", "HelperCheck", "WindowStats", "History", "Custom")]
+	[ValidateSet("ListPower", "ListCurrent", "ListPoE", "Spikes", "HelperCheck", "WindowStats", "History", "Custom")]
 	[string]$Mode = "ListPower",
 	[string]$EntityFilter,
 	[string]$DeviceClass,
@@ -51,6 +52,7 @@ param(
 	[string]$EndTime,
 	[decimal]$SpikeRatio = 1.5,
 	[string]$HelperName,
+	[string]$PoeFilter = "poe|power\s*over\s*ethernet|pwr",
 	[switch]$UseStatistics,
 	[switch]$ExportCsv
 )
@@ -203,6 +205,19 @@ switch ($Mode) {
 			($_.attributes.unit_of_measurement -eq "A") -or
 			($_.entity_id -match "_current$")
 		} | Sort-Object entity_id | Select-Object entity_id, state, @{n="unit";e={$_.attributes.unit_of_measurement}}
+	}
+
+	"ListPoE" {
+		$states = Invoke-HAQuery -Uri "$base/api/states" -Headers $headers
+		$states | Where-Object {
+			(
+				$_.entity_id -match $PoeFilter -or
+				$_.attributes.friendly_name -match $PoeFilter
+			) -and (
+				$_.attributes.device_class -in @("power", "energy") -or
+				($_.attributes.unit_of_measurement -match "W|kW|Wh|kWh")
+			)
+		} | Sort-Object entity_id | Select-Object entity_id, state, @{n="unit";e={$_.attributes.unit_of_measurement}}, @{n="class";e={$_.attributes.device_class}}, @{n="name";e={$_.attributes.friendly_name}}
 	}
 	
 	"Spikes" {
